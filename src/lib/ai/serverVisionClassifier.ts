@@ -20,6 +20,16 @@ type ZeroShotClassifier = (image: string, labels: string[], options?: { hypothes
 const MODEL_ID = "Xenova/clip-vit-base-patch32";
 
 const clothingLabels = [
+  "gingham balloon sleeve shirt",
+  "checkered cropped shirt",
+  "gingham blouse",
+  "balloon sleeve blouse",
+  "cropped shirt",
+  "black blazer",
+  "women's blazer",
+  "short structured blazer",
+  "suit jacket",
+  "office blazer",
   "polo shirt",
   "t-shirt",
   "long sleeve shirt",
@@ -48,6 +58,9 @@ const clothingLabels = [
   "skirt",
   "jeans",
   "denim pants",
+  "beige chino pants",
+  "chino pants",
+  "slim fit trousers",
   "cargo pants",
   "wide leg pants",
   "leggings",
@@ -101,6 +114,16 @@ const styleLabels = [
 ];
 
 const categoryMap: Record<string, MainCategory> = {
+  "gingham balloon sleeve shirt": "upper",
+  "checkered cropped shirt": "upper",
+  "gingham blouse": "upper",
+  "balloon sleeve blouse": "upper",
+  "cropped shirt": "upper",
+  "black blazer": "outerwear",
+  "women's blazer": "outerwear",
+  "short structured blazer": "outerwear",
+  "suit jacket": "outerwear",
+  "office blazer": "outerwear",
   "polo shirt": "upper",
   "t-shirt": "upper",
   "long sleeve shirt": "upper",
@@ -129,6 +152,9 @@ const categoryMap: Record<string, MainCategory> = {
   skirt: "lower",
   jeans: "lower",
   "denim pants": "lower",
+  "beige chino pants": "lower",
+  "chino pants": "lower",
+  "slim fit trousers": "lower",
   "cargo pants": "lower",
   "wide leg pants": "lower",
   leggings: "lower",
@@ -201,12 +227,12 @@ export async function classifyClothingWithServerVision(input: ClassifyInput): Pr
 
     const subCategory = normalizeSubCategory(topClothing.label, clothing);
     const mainCategory = categoryMap[subCategory] || "accessory";
-    const selectedColors = selectColors(colors);
+    const selectedColors = selectColors(colors, subCategory);
     const styleTags = selectStyles(styles, subCategory);
     const formality = detectFormality(subCategory, styleTags);
 
     return normalizeClassification({
-      name: titleCase(`${selectedColors[0] || ""} ${subCategory}`.trim()),
+      name: titleCase(`${primaryColor(selectedColors)} ${subCategory}`.trim()),
       mainCategory,
       subCategory,
       colors: selectedColors.length ? selectedColors : ["unknown"],
@@ -252,19 +278,47 @@ async function getClassifier(): Promise<ZeroShotClassifier> {
   return classifierPromise;
 }
 
-function selectColors(results: ZeroShotResult) {
+function selectColors(results: ZeroShotResult, subCategory: string) {
   const top = results[0]?.score || 0;
-  return unique(
+  const black = results.find((result) => result.label === "black clothing")?.score || 0;
+  const gray = results.find((result) => result.label === "gray clothing")?.score || 0;
+  const green = results.find((result) => result.label === "green clothing")?.score || 0;
+  const mapped = unique(
     results
       .filter((result, index) => index === 0 || result.score >= top * 0.72)
       .slice(0, 2)
       .map((result) => colorMap[result.label])
       .filter(Boolean),
   );
+  if (["beige chino pants", "chino pants", "slim fit trousers"].includes(subCategory) && mapped.includes("beige")) {
+    return ["beige"];
+  }
+  if (isLikelyDarkStructuredGarment(subCategory) && black >= Math.max(gray, green) * 0.76) {
+    return ["black"];
+  }
+  if (black >= gray * 0.82 && black >= top * 0.72) {
+    return unique(["black", ...mapped.filter((color) => !["gray", "green"].includes(color))]).slice(0, 1);
+  }
+  return mapped.filter((color) => color !== "green" || green >= Math.max(black, gray) * 1.35).slice(0, 2);
 }
 
 function normalizeSubCategory(label: string, clothing: ZeroShotResult) {
   const labels = clothing.slice(0, 5).map((item) => item.label);
+  const blazerLabels = ["black blazer", "women's blazer", "short structured blazer", "suit jacket", "office blazer", "blazer"];
+  if (label === "trench coat") {
+    const trench = clothing.find((item) => item.label === "trench coat")?.score || 0;
+    const blazer = clothing
+      .filter((item) => blazerLabels.includes(item.label))
+      .sort((a, b) => b.score - a.score)[0];
+    if (blazer && trench - blazer.score < 0.14) return "blazer";
+  }
+  if (blazerLabels.includes(label)) return "blazer";
+  const shirtLabels = ["gingham balloon sleeve shirt", "checkered cropped shirt", "gingham blouse", "balloon sleeve blouse", "cropped shirt", "blouse", "shirt"];
+  if (["jacket", "trench coat", "coat"].includes(label)) {
+    const jacket = clothing.find((item) => item.label === label)?.score || 0;
+    const shirt = clothing.filter((item) => shirtLabels.includes(item.label)).sort((a, b) => b.score - a.score)[0];
+    if (shirt && jacket - shirt.score < 0.16) return shirt.label.includes("blouse") ? "blouse" : "shirt";
+  }
   if (label === "shirt" && labels.includes("t-shirt")) {
     const shirt = clothing.find((item) => item.label === "shirt")?.score || 0;
     const tshirt = clothing.find((item) => item.label === "t-shirt")?.score || 0;
@@ -274,6 +328,13 @@ function normalizeSubCategory(label: string, clothing: ZeroShotResult) {
     const pants = clothing.find((item) => item.label === "pants")?.score || 0;
     const jeans = clothing.find((item) => item.label === "jeans")?.score || 0;
     if (pants - jeans < 0.12) return "jeans";
+  }
+  if (label === "cargo pants") {
+    const cargo = clothing.find((item) => item.label === "cargo pants")?.score || 0;
+    const plainPants = clothing
+      .filter((item) => ["beige chino pants", "chino pants", "slim fit trousers", "trousers", "pants"].includes(item.label))
+      .sort((a, b) => b.score - a.score)[0];
+    if (plainPants && (cargo < 0.68 || cargo - plainPants.score < 0.18)) return plainPants.label;
   }
   if (label === "jacket" && labels.includes("blazer")) {
     const jacket = clothing.find((item) => item.label === "jacket")?.score || 0;
@@ -292,15 +353,19 @@ function selectStyles(results: ZeroShotResult, subCategory: string) {
     .filter(Boolean);
 
   if (["sneakers", "white sneakers", "running shoes", "hoodie", "sweatshirt"].includes(subCategory)) tags.push("sporty", "casual");
-  if (["blazer", "trousers", "wide leg pants", "loafers"].includes(subCategory)) tags.push("smart_casual", "classic");
+  if (["gingham balloon sleeve shirt", "checkered cropped shirt", "gingham blouse", "balloon sleeve blouse", "cropped shirt"].includes(subCategory)) tags.push("casual", "smart_casual", "trendy", "comfortable");
+  if (["blazer", "women's blazer", "short structured blazer", "suit jacket", "office blazer"].includes(subCategory)) tags.push("formal", "minimal", "elegant", "classic", "smart_casual");
+  if (["beige chino pants", "chino pants", "slim fit trousers"].includes(subCategory)) tags.push("smart_casual", "casual", "minimal", "classic", "comfortable");
+  if (["trousers", "wide leg pants", "loafers"].includes(subCategory)) tags.push("smart_casual", "classic");
   if (["t-shirt", "polo shirt", "jeans", "denim pants"].includes(subCategory)) tags.push("casual", "basic");
   if (["dress", "evening dress", "heels"].includes(subCategory)) tags.push("elegant");
   return unique(tags).slice(0, 5);
 }
 
 function detectFormality(subCategory: string, styleTags: string[]): Formality {
-  if (["blazer", "suit", "heels", "evening dress"].includes(subCategory) || styleTags.includes("formal")) return "formal";
-  if (["trousers", "wide leg pants", "dress", "coat", "loafers"].includes(subCategory) || styleTags.includes("smart_casual")) return "smart_casual";
+  if (["blazer", "women's blazer", "short structured blazer", "suit jacket", "office blazer", "suit", "heels", "evening dress"].includes(subCategory) || styleTags.includes("formal")) return "formal";
+  if (["gingham balloon sleeve shirt", "checkered cropped shirt", "gingham blouse", "balloon sleeve blouse", "cropped shirt", "blouse", "shirt"].includes(subCategory)) return "smart_casual";
+  if (["beige chino pants", "chino pants", "slim fit trousers", "trousers", "wide leg pants", "dress", "coat", "loafers"].includes(subCategory) || styleTags.includes("smart_casual")) return "smart_casual";
   if (["sneakers", "white sneakers", "running shoes", "hoodie", "sweatshirt"].includes(subCategory) || styleTags.includes("sporty")) return "sporty";
   return "casual";
 }
@@ -308,11 +373,24 @@ function detectFormality(subCategory: string, styleTags: string[]): Formality {
 function detectSeasonTags(subCategory: string) {
   if (["coat", "trench coat", "sweater", "sweatshirt", "hoodie", "boots", "ankle boots", "scarf"].includes(subCategory)) return ["autumn", "winter"];
   if (["t-shirt", "tank top", "crop top", "shorts", "sandals", "slippers", "summer dress"].includes(subCategory)) return ["spring", "summer"];
+  if (["beige chino pants", "chino pants", "slim fit trousers"].includes(subCategory)) return ["spring", "summer", "autumn", "all_season"];
+  if (["gingham balloon sleeve shirt", "checkered cropped shirt", "gingham blouse", "balloon sleeve blouse", "cropped shirt"].includes(subCategory)) return ["spring", "summer", "autumn", "all_season"];
+  if (["blazer", "women's blazer", "short structured blazer", "suit jacket", "office blazer"].includes(subCategory)) return ["spring", "autumn", "winter", "all_season"];
   return ["all_season"];
 }
 
 function unique(values: string[]) {
   return [...new Set(values.filter(Boolean))];
+}
+
+function isLikelyDarkStructuredGarment(subCategory: string) {
+  return ["blazer", "women's blazer", "short structured blazer", "suit jacket", "office blazer", "jacket", "coat", "trousers", "wide leg pants"].includes(subCategory);
+}
+
+function primaryColor(colors: string[]) {
+  const clean = colors.filter((color) => color !== "unknown" && color !== "multicolor");
+  if (clean.includes("black")) return "black";
+  return clean[0] || "";
 }
 
 function titleCase(value: string) {

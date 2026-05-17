@@ -11,12 +11,12 @@ export type MockClassifyInput = {
 
 const categoryRules: Array<[MainCategory, string[]]> = [
   ["dress", ["shirt dress", "midi dress", "maxi dress", "black dress", "dress", "gown"]],
-  ["outerwear", ["trench coat", "blazer", "jacket", "coat", "trench", "cardigan"]],
+  ["upper", ["gingham balloon sleeve shirt", "checkered cropped shirt", "gingham blouse", "balloon sleeve blouse", "cropped shirt", "pötikare", "potikare", "checkered", "gingham", "blouse", "camisole", "cami", "tank top", "tank", "formal shirt", "shirt", "tshirt", "t shirt", "t-shirt", "top", "sweater", "hoodie"]],
+  ["outerwear", ["short structured blazer", "suit jacket", "office blazer", "black blazer", "blazer", "trench coat", "bomber jacket", "zip up jacket", "jacket", "coat", "trench", "cardigan"]],
   ["shoes", ["sneakers", "sneaker", "shoe", "shoes", "boot", "boots", "heel", "heels", "sandal", "sandals"]],
   ["bag", ["handbag", "shoulder bag", "bag", "purse"]],
   ["head", ["beanie", "hat", "cap"]],
-  ["lower", ["maxi skirt", "patterned skirt", "skirt", "pants", "jeans", "trousers", "shorts", "cargo"]],
-  ["upper", ["camisole", "cami", "tank top", "tank", "blouse", "formal shirt", "shirt", "tshirt", "t shirt", "t-shirt", "top", "sweater", "hoodie"]],
+  ["lower", ["beige chino pants", "chino pants", "chinos", "slim fit trousers", "kumaş pantolon", "kumas pantolon", "fabric pants", "maxi skirt", "patterned skirt", "skirt", "pants", "jeans", "trousers", "shorts", "cargo"]],
 ];
 
 const subCategoryRules = [
@@ -30,10 +30,23 @@ const subCategoryRules = [
   "tank top",
   "formal shirt",
   "camisole",
+  "gingham balloon sleeve shirt",
+  "checkered cropped shirt",
+  "gingham blouse",
+  "balloon sleeve blouse",
+  "cropped shirt",
+  "short structured blazer",
+  "office blazer",
+  "suit jacket",
+  "black blazer",
   "blazer",
   "cardigan",
   "trench",
   "blouse",
+  "beige chino pants",
+  "chino pants",
+  "chinos",
+  "slim fit trousers",
   "trousers",
   "sneakers",
   "boots",
@@ -89,6 +102,9 @@ function detectSubCategory(haystack: string, mainCategory: MainCategory) {
   const found = subCategoryRules.find((rule) => hasTerm(haystack, rule));
   if (found) {
     if (found === "black dress") return "dress";
+    if (["black blazer", "short structured blazer", "office blazer", "suit jacket"].includes(found)) return "blazer";
+    if (["gingham balloon sleeve shirt", "checkered cropped shirt", "gingham blouse", "balloon sleeve blouse", "cropped shirt"].includes(found)) return "shirt";
+    if (["beige chino pants", "chino pants", "chinos"].includes(found)) return "chinos";
     return found;
   }
   return mainCategory;
@@ -99,7 +115,13 @@ function detectStyleTags(haystack: string, mainCategory: MainCategory, subCatego
   directStyleWords.filter((style) => hasTerm(haystack, style)).forEach((style) => tags.add(style));
 
   if (hasAny(haystack, ["blazer", "suit", "formal shirt"]) || subCategory === "blazer") {
-    ["formal", "classic", "elegant"].forEach((tag) => tags.add(tag));
+    ["formal", "minimal", "classic", "elegant"].forEach((tag) => tags.add(tag));
+  }
+  if (hasAny(haystack, ["gingham", "checkered", "checked", "pötikare", "potikare", "balloon sleeve", "cropped shirt"]) || ["shirt", "blouse"].includes(subCategory)) {
+    ["casual", "smart_casual", "trendy", "comfortable"].forEach((tag) => tags.add(tag));
+  }
+  if (hasAny(haystack, ["chino", "chinos", "kumaş pantolon", "kumas pantolon", "fabric pants", "slim fit trousers"]) || ["chinos", "trousers"].includes(subCategory)) {
+    ["smart_casual", "casual", "minimal", "classic", "comfortable"].forEach((tag) => tags.add(tag));
   }
   if (hasAny(haystack, ["satin", "silk", "black dress", "camisole", "heel", "heels"]) || ["camisole", "shirt dress"].includes(subCategory)) {
     ["elegant", "minimal", "smart_casual"].forEach((tag) => tags.add(tag));
@@ -131,6 +153,7 @@ function detectFormality(haystack: string, mainCategory: MainCategory, subCatego
   if (hasAny(haystack, ["blazer", "suit", "formal shirt"]) || subCategory === "blazer") return "formal";
   if (hasAny(haystack, ["camisole", "satin top", "silk", "black dress", "heel", "heels"]) || ["camisole", "shirt dress"].includes(subCategory)) return "smart_casual";
   if (hasAny(haystack, ["hoodie", "sneaker", "sneakers", "tshirt", "t-shirt"])) return mainCategory === "shoes" ? "sporty" : "casual";
+  if (hasAny(haystack, ["chino", "chinos", "kumaş pantolon", "kumas pantolon", "fabric pants", "slim fit trousers"]) || subCategory === "chinos") return "smart_casual";
   if (hasAny(haystack, ["patterned maxi skirt", "maxi skirt", "patterned skirt"])) return "casual";
   if (mainCategory === "outerwear" || subCategory === "trousers") return "smart_casual";
   if (mainCategory === "dress") return "smart_casual";
@@ -141,6 +164,9 @@ function detectSeasonTags(haystack: string, mainCategory: MainCategory, subCateg
   if (hasAny(haystack, ["coat", "sweater", "hoodie", "boot", "boots"]) || ["coat", "sweater", "hoodie", "boots"].includes(subCategory)) {
     return ["autumn", "winter"];
   }
+  if (hasAny(haystack, ["gingham", "checkered", "checked", "pötikare", "potikare", "balloon sleeve", "cropped shirt"])) return ["spring", "summer", "autumn", "all_season"];
+  if (hasAny(haystack, ["chino", "chinos", "kumaş pantolon", "kumas pantolon", "fabric pants", "slim fit trousers"]) || subCategory === "chinos") return ["spring", "summer", "autumn", "all_season"];
+  if (subCategory === "blazer") return ["spring", "autumn", "winter", "all_season"];
   if (hasAny(haystack, ["dress", "skirt", "camisole", "sandal", "sandals", "linen"]) || ["dress", "shirt dress", "maxi dress", "midi dress", "skirt", "maxi skirt", "camisole", "sandals"].includes(subCategory)) {
     const tags = ["spring", "summer"];
     if (hasTerm(haystack, "black dress")) tags.push("all_season");
@@ -169,6 +195,7 @@ function normalizeColors(colors: string[]) {
 function normalizeName(name: string, subCategory: string, colors: string[]) {
   const clean = name.replace(/\s+/g, " ").trim();
   const lower = clean.toLowerCase();
+  if (subCategory === "chinos") return colors.includes("beige") ? "Beige Chino Pants" : "Chino Pants";
   const title = lower.includes(subCategory) ? clean : `${colors[0] && colors[0] !== "unknown" ? `${colors[0]} ` : ""}${subCategory}`;
   return titleCase(title);
 }

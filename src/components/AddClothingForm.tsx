@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useActiveProfile } from "@/components/ProfileContext";
+import ProfileSelector from "@/components/ProfileSelector";
 import { classifyClothingWithLocalVision } from "@/lib/ai/localVisionClassifier";
 import { normalizeClassification } from "@/lib/api";
 import { FORMALITIES, MAIN_CATEGORIES, type ClothingClassification, type ClothingItem, type SourceType } from "@/lib/types";
@@ -20,6 +22,7 @@ const styleOptions = ["casual", "smart_casual", "formal", "sporty", "streetwear"
 const seasonOptions = ["spring", "summer", "autumn", "winter", "all_season"];
 
 export function AddClothingForm() {
+  const { activeProfile, activeProfileId, isProfileReady } = useActiveProfile();
   const [mode, setMode] = useState<Mode>("upload");
   const [imageUrl, setImageUrl] = useState("");
   const [productUrl, setProductUrl] = useState("");
@@ -131,6 +134,7 @@ export function AddClothingForm() {
         if (!pendingSource.file) throw new Error("Lütfen bir kıyafet görseli yükle.");
         const form = new FormData();
         form.append("image", pendingSource.file);
+        form.append("profileId", activeProfileId);
         form.append("classification", JSON.stringify(draft));
         if (originalPrediction) form.append("originalClassification", JSON.stringify(originalPrediction));
         response = await fetch("/api/clothing/upload", { method: "POST", body: form });
@@ -140,6 +144,7 @@ export function AddClothingForm() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...draft,
+            profileId: activeProfileId,
             imageUrl: pendingSource.imageUrl,
             sourceType: pendingSource.sourceType,
             sourceUrl: pendingSource.sourceUrl,
@@ -163,11 +168,15 @@ export function AddClothingForm() {
     }
   }
 
+  if (isProfileReady && !activeProfile) {
+    return <ProfileSelector compact />;
+  }
+
   return (
     <section className="page-shell">
       <div className="page-hero">
         <div>
-          <span className="eyebrow">Dolabını oluştur</span>
+          <span className="eyebrow">{activeProfile?.name || "Profil"} için dolap</span>
           <h1 className="hero-title">Kıyafet fotoğrafını ekle, sistem türünü ve rengini otomatik çıkarsın.</h1>
           <p className="hero-copy">
             Sen kombin ya da kategori girmek zorunda değilsin. Görsel analiz sonucu otomatik dolar;
@@ -244,7 +253,7 @@ export function AddClothingForm() {
           <h3>{created.name}</h3>
           <p>{created.mainCategory} / {created.subCategory} - güven {Math.round(created.confidence * 100)}%</p>
           {created.confidence < 0.6 && <p className="review-note">Sınıflandırmayı kontrol et.</p>}
-          <div className="tags">{created.styleTags.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
+          <div className="tags">{(created.styleTags ?? []).map((tag) => <span className="tag" key={`${created.id}-${tag}`}>{tag}</span>)}</div>
           {created.sourceUrl && (
             <a className="source-link" href={created.sourceUrl} target="_blank" rel="noreferrer" title={created.sourceUrl}>
               {created.sourceType === "product_url" ? "Ürünü gör" : `Kaynağı gör${sourceDomain(created.sourceUrl) ? `: ${sourceDomain(created.sourceUrl)}` : ""}`}

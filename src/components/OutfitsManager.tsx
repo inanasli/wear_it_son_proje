@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { profileQuery, useActiveProfile } from "@/components/ProfileContext";
+import ProfileSelector from "@/components/ProfileSelector";
 import { MAIN_CATEGORIES, type ClothingItem } from "@/lib/types";
 
 type OutfitRow = {
@@ -23,6 +25,7 @@ const labels: Record<string, string> = {
 };
 
 export function OutfitsManager() {
+  const { activeProfile, activeProfileId, isProfileReady } = useActiveProfile();
   const [wardrobe, setWardrobe] = useState<ClothingItem[]>([]);
   const [outfits, setOutfits] = useState<OutfitRow[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -30,11 +33,12 @@ export function OutfitsManager() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    refresh();
-  }, []);
+    if (activeProfileId) refresh();
+  }, [activeProfileId]);
 
   async function refresh() {
-    const [clothingResponse, outfitResponse] = await Promise.all([fetch("/api/clothing"), fetch("/api/outfits")]);
+    const query = profileQuery(activeProfileId);
+    const [clothingResponse, outfitResponse] = await Promise.all([fetch(`/api/clothing?${query}`), fetch(`/api/outfits?${query}`)]);
     setWardrobe(await clothingResponse.json());
     setOutfits(await outfitResponse.json());
   }
@@ -43,7 +47,7 @@ export function OutfitsManager() {
     const response = await fetch("/api/outfits", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, clothingItemIds: selected }),
+      body: JSON.stringify({ name, clothingItemIds: selected, profileId: activeProfileId }),
     });
     if (!response.ok) {
       setMessage("Kombin kaydedilemedi.");
@@ -53,6 +57,10 @@ export function OutfitsManager() {
     setSelected([]);
     setMessage("Kombin kaydedildi. Öneri algoritması bu seçimi zevk örneği olarak kullanacak.");
     refresh();
+  }
+
+  if (isProfileReady && !activeProfile) {
+    return <ProfileSelector compact />;
   }
 
   return (

@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
+import { profileQuery, useActiveProfile } from "@/components/ProfileContext";
 import WardrobeShelfItem, { type WardrobeShelfKind } from "@/components/WardrobeShelfItem";
 import type { ClothingItem } from "@/lib/types";
 
@@ -54,14 +55,16 @@ const shelves: Array<{
 ];
 
 export default function WardrobeInterior({ isOpen }: WardrobeInteriorProps) {
+  const { activeProfileId } = useActiveProfile();
   const [items, setItems] = useState<ClothingItem[]>([]);
 
   useEffect(() => {
-    fetch("/api/clothing")
+    if (!activeProfileId) return;
+    fetch(`/api/clothing?${profileQuery(activeProfileId)}`)
       .then((response) => response.json())
       .then(setItems)
       .catch(() => setItems([]));
-  }, []);
+  }, [activeProfileId]);
 
   const previews = useMemo(() => {
     const grouped: Record<string, string[]> = {};

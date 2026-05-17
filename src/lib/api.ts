@@ -1,6 +1,30 @@
-import { FORMALITIES, MAIN_CATEGORIES, type ClothingClassification } from "@/lib/types";
+import { FORMALITIES, MAIN_CATEGORIES, type ClothingClassification, type Database } from "@/lib/types";
+import { defaultProfileId } from "@/lib/profiles";
 
 export const demoUserId = "demo-user";
+
+export function getProfileIdFromRequest(request: Request, body?: { profileId?: unknown }) {
+  const url = new URL(request.url);
+  const profileId = body?.profileId || url.searchParams.get("profileId") || request.headers.get("x-profile-id");
+  return typeof profileId === "string" && profileId.trim() ? profileId.trim() : defaultProfileId;
+}
+
+export function scopeDbToProfile(db: Database, profileId: string): Database {
+  const outfitIds = new Set(db.outfits.filter((outfit) => outfit.profileId === profileId).map((outfit) => outfit.id));
+  const clothingIds = new Set(db.clothingItems.filter((item) => item.profileId === profileId).map((item) => item.id));
+
+  return {
+    ...db,
+    clothingItems: db.clothingItems.filter((item) => item.profileId === profileId),
+    outfits: db.outfits.filter((outfit) => outfit.profileId === profileId),
+    outfitItems: db.outfitItems.filter((item) => outfitIds.has(item.outfitId) && clothingIds.has(item.clothingItemId)),
+    recommendations: db.recommendations.filter((recommendation) => recommendation.profileId === profileId),
+    feedback: db.feedback.filter((feedback) => feedback.profileId === profileId),
+    preferences: db.preferences.filter((preference) => preference.profileId === profileId),
+    colorPreferences: db.colorPreferences.filter((preference) => preference.profileId === profileId),
+    classificationCorrections: db.classificationCorrections.filter((log) => log.profileId === profileId),
+  };
+}
 
 export function jsonError(message: string, status = 400) {
   return Response.json({ error: message }, { status });

@@ -1,12 +1,14 @@
 import { classifyClothingImage } from "@/lib/ai/classifyClothing";
-import { demoUserId, jsonError } from "@/lib/api";
+import { demoUserId, getProfileIdFromRequest, jsonError } from "@/lib/api";
 import { fetchProductMetadata, type ProductMetadata } from "@/lib/productMetadata";
 import { createId, updateDb } from "@/lib/storage/db";
 import type { ClothingItem } from "@/lib/types";
 
 export async function POST(request: Request) {
   try {
-    const { productUrl } = await request.json();
+    const body = await request.json();
+    const { productUrl } = body;
+    const profileId = getProfileIdFromRequest(request, body);
     if (!productUrl || !/^https?:\/\//i.test(productUrl)) return jsonError("Invalid product URL");
     const metadata: ProductMetadata = await fetchProductMetadata(productUrl).catch(() => ({}));
     if (!metadata.imageUrl) {
@@ -21,6 +23,7 @@ export async function POST(request: Request) {
     const now = new Date().toISOString();
     const item: ClothingItem = {
       id: createId("clothing"),
+      profileId,
       userId: demoUserId,
       imageUrl: metadata.imageUrl,
       sourceType: "product_url",

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { profileQuery, useActiveProfile } from "@/components/ProfileContext";
+import ProfileSelector from "@/components/ProfileSelector";
 import { demoWardrobeItems } from "@/lib/demoWardrobe";
 import { FORMALITIES, MAIN_CATEGORIES, type ClothingItem } from "@/lib/types";
 
@@ -18,6 +20,7 @@ const categoryLabels: Record<string, string> = {
 
 export function WardrobeManager() {
   const searchParams = useSearchParams();
+  const { activeProfile, activeProfileId, isProfileReady } = useActiveProfile();
   const categoryParam = searchParams.get("category") || "";
   const [items, setItems] = useState<ClothingItem[]>([]);
   const [editing, setEditing] = useState<ClothingItem | null>(null);
@@ -26,8 +29,8 @@ export function WardrobeManager() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    fetchItems();
-  }, []);
+    if (activeProfileId) fetchItems();
+  }, [activeProfileId]);
 
   useEffect(() => {
     if (categoryParam && MAIN_CATEGORIES.includes(categoryParam as never)) {
@@ -36,7 +39,7 @@ export function WardrobeManager() {
   }, [categoryParam]);
 
   async function fetchItems() {
-    const response = await fetch("/api/clothing");
+    const response = await fetch(`/api/clothing?${profileQuery(activeProfileId)}`);
     setItems(await response.json());
   }
 
@@ -45,8 +48,8 @@ export function WardrobeManager() {
       items.filter(
         (item) =>
           (!filters.category || item.mainCategory === filters.category) &&
-          (!filters.style || item.styleTags.includes(filters.style)) &&
-          (!filters.color || item.colors.includes(filters.color)),
+          (!filters.style || (item.styleTags ?? []).includes(filters.style)) &&
+          (!filters.color || (item.colors ?? []).includes(filters.color)),
       ),
     [items, filters],
   );
@@ -66,7 +69,7 @@ export function WardrobeManager() {
         await fetch("/api/clothing", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(item),
+          body: JSON.stringify({ ...item, profileId: activeProfileId }),
         });
       }
       setMessage("Örnek dolap eklendi. Artık hava durumuna göre kombin önerisi alabilirsin.");
@@ -81,7 +84,7 @@ export function WardrobeManager() {
     const response = await fetch(`/api/clothing/${editing.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(editing),
+      body: JSON.stringify({ ...editing, profileId: activeProfileId }),
     });
     if (!response.ok) {
       setMessage("Kıyafet kaydedilemedi.");
@@ -93,8 +96,12 @@ export function WardrobeManager() {
   }
 
   async function remove(id: string) {
-    await fetch(`/api/clothing/${id}`, { method: "DELETE" });
+    await fetch(`/api/clothing/${id}?${profileQuery(activeProfileId)}`, { method: "DELETE" });
     fetchItems();
+  }
+
+  if (isProfileReady && !activeProfile) {
+    return <ProfileSelector compact />;
   }
 
   return (
@@ -102,7 +109,7 @@ export function WardrobeManager() {
       <div className="page-hero">
         <div>
           <span className="eyebrow">Dijital dolap</span>
-          <h1 className="hero-title">Eklediğin kıyafetler kategori, renk, stil ve mevsime göre düzenlenir.</h1>
+          <h1 className="hero-title">{activeProfile?.name || "Profil"}'nın Dolabı</h1>
           <p className="hero-copy">
             Öneri algoritması bu etiketleri kullanarak üst, alt, ayakkabı ve gerektiğinde dış giyimden uygun kombin üretir.
           </p>
@@ -174,7 +181,11 @@ export function WardrobeManager() {
                     <h3>{item.name}</h3>
                     <p>{item.subCategory} - güven {Math.round(item.confidence * 100)}%</p>
                   </div>
-                  <div className="tags">{[...item.colors, ...item.styleTags, ...item.seasonTags].map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
+                  <div className="tags">
+                    {getItemTags(item).map((tag) => (
+                      <span className="tag" key={`${item.id}-${tag}`}>{tag}</span>
+                    ))}
+                  </div>
                   <div className="actions">
                     <button className="secondary" onClick={() => setEditing(item)}>Düzenle</button>
                     <button className="danger" onClick={() => remove(item.id)}>Sil</button>
@@ -194,9 +205,9 @@ export function WardrobeManager() {
             <label>Ana kategori<select value={editing.mainCategory} onChange={(e) => setEditing({ ...editing, mainCategory: e.target.value as ClothingItem["mainCategory"] })}>{MAIN_CATEGORIES.map((cat) => <option key={cat}>{cat}</option>)}</select></label>
             <label>Alt kategori<input value={editing.subCategory} onChange={(e) => setEditing({ ...editing, subCategory: e.target.value })} /></label>
             <label>Kullanım tarzı<select value={editing.formality} onChange={(e) => setEditing({ ...editing, formality: e.target.value as ClothingItem["formality"] })}>{FORMALITIES.map((item) => <option key={item}>{item}</option>)}</select></label>
-            <label>Renkler<input value={editing.colors.join(", ")} onChange={(e) => setEditing({ ...editing, colors: csv(e.target.value) })} /></label>
-            <label>Stil etiketleri<input value={editing.styleTags.join(", ")} onChange={(e) => setEditing({ ...editing, styleTags: csv(e.target.value) })} /></label>
-            <label>Mevsim etiketleri<input value={editing.seasonTags.join(", ")} onChange={(e) => setEditing({ ...editing, seasonTags: csv(e.target.value) })} /></label>
+            <label>Renkler<input value={(editing.colors ?? []).join(", ")} onChange={(e) => setEditing({ ...editing, colors: csv(e.target.value) })} /></label>
+            <label>Stil etiketleri<input value={(editing.styleTags ?? []).join(", ")} onChange={(e) => setEditing({ ...editing, styleTags: csv(e.target.value) })} /></label>
+            <label>Mevsim etiketleri<input value={(editing.seasonTags ?? []).join(", ")} onChange={(e) => setEditing({ ...editing, seasonTags: csv(e.target.value) })} /></label>
           </div>
           <div className="actions">
             <button onClick={saveEdit}>Kaydet</button>
@@ -210,4 +221,8 @@ export function WardrobeManager() {
 
 function csv(value: string) {
   return value.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
+}
+
+function getItemTags(item: ClothingItem) {
+  return Array.from(new Set([...(item.colors ?? []), ...(item.styleTags ?? []), ...(item.seasonTags ?? [])].filter(Boolean)));
 }

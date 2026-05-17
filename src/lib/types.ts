@@ -33,6 +33,13 @@ export type SourceType = "upload" | "image_url" | "product_url";
 export type CreatedBy = "user" | "ai";
 export type FeedbackType = "like" | "not_today" | "dislike";
 
+export type Profile = {
+  id: string;
+  name: string;
+  avatar?: string | null;
+  createdAt: string;
+};
+
 export type ClothingClassification = {
   name: string;
   mainCategory: MainCategory;
@@ -47,6 +54,7 @@ export type ClothingClassification = {
 
 export type ClothingItem = ClothingClassification & {
   id: string;
+  profileId: string;
   userId?: string | null;
   imageUrl: string;
   sourceType: SourceType;
@@ -58,6 +66,7 @@ export type ClothingItem = ClothingClassification & {
 
 export type Outfit = {
   id: string;
+  profileId: string;
   userId?: string | null;
   name: string;
   description?: string;
@@ -76,6 +85,7 @@ export type OutfitItem = {
 
 export type Recommendation = {
   id: string;
+  profileId: string;
   userId?: string | null;
   outfitId: string;
   reason: string;
@@ -86,6 +96,7 @@ export type Recommendation = {
 
 export type Feedback = {
   id: string;
+  profileId: string;
   userId?: string | null;
   recommendationId?: string | null;
   outfitId: string;
@@ -96,6 +107,7 @@ export type Feedback = {
 
 export type UserStylePreference = {
   id: string;
+  profileId: string;
   userId?: string | null;
   styleTag: string;
   weight: number;
@@ -104,6 +116,7 @@ export type UserStylePreference = {
 
 export type UserColorPreference = {
   id: string;
+  profileId: string;
   userId?: string | null;
   color: string;
   weight: number;
@@ -112,6 +125,7 @@ export type UserColorPreference = {
 
 export type ClassificationCorrectionLog = {
   id: string;
+  profileId: string;
   userId?: string | null;
   clothingItemId: string;
   sourceType: SourceType;
@@ -123,6 +137,7 @@ export type ClassificationCorrectionLog = {
 };
 
 export type Database = {
+  profiles: Profile[];
   clothingItems: ClothingItem[];
   outfits: Outfit[];
   outfitItems: OutfitItem[];

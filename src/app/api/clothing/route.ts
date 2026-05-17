@@ -1,16 +1,18 @@
-import { demoUserId, jsonError, normalizeClassification } from "@/lib/api";
+import { demoUserId, getProfileIdFromRequest, jsonError, normalizeClassification } from "@/lib/api";
 import { createClassificationCorrectionLog } from "@/lib/classificationCorrections";
 import { createId, readDb, updateDb } from "@/lib/storage/db";
 import type { ClothingClassification, ClothingItem } from "@/lib/types";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const profileId = getProfileIdFromRequest(request);
   const db = await readDb();
-  return Response.json(db.clothingItems.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+  return Response.json(db.clothingItems.filter((item) => item.profileId === profileId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
 }
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
+    const profileId = getProfileIdFromRequest(request, body);
     const now = new Date().toISOString();
     const originalClassification = body.originalClassification as ClothingClassification | null | undefined;
     const classification = normalizeClassification(body);
@@ -19,6 +21,7 @@ export async function POST(request: Request) {
       ...classification,
       originalClassification: originalClassification || null,
       id: createId("clothing"),
+      profileId,
       userId: demoUserId,
       createdAt: now,
       updatedAt: now,
@@ -27,6 +30,7 @@ export async function POST(request: Request) {
       db.clothingItems.push(item);
       const log = createClassificationCorrectionLog({
         clothingItemId: item.id,
+        profileId,
         userId: demoUserId,
         sourceType: item.sourceType,
         sourceUrl: item.sourceUrl,

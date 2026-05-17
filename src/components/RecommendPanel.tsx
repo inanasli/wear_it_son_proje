@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { profileQuery, useActiveProfile } from "@/components/ProfileContext";
+import ProfileSelector from "@/components/ProfileSelector";
 import { demoWardrobeItems } from "@/lib/demoWardrobe";
 import { STYLE_OPTIONS, type ClothingItem, type UserStylePreference } from "@/lib/types";
 
@@ -44,6 +46,7 @@ const scoreLabels: Record<string, string> = {
 };
 
 export function RecommendPanel() {
+  const { activeProfile, activeProfileId, isProfileReady } = useActiveProfile();
   const [preferences, setPreferences] = useState<UserStylePreference[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [result, setResult] = useState<RecommendationResult | null>(null);
@@ -62,12 +65,15 @@ export function RecommendPanel() {
   });
 
   useEffect(() => {
-    refresh();
-    loadWeather();
-  }, []);
+    if (activeProfileId) {
+      refresh();
+      loadWeather();
+    }
+  }, [activeProfileId]);
 
   async function refresh() {
-    const [prefs, clothing] = await Promise.all([fetch("/api/preferences"), fetch("/api/clothing")]);
+    const query = profileQuery(activeProfileId);
+    const [prefs, clothing] = await Promise.all([fetch(`/api/preferences?${query}`), fetch(`/api/clothing?${query}`)]);
     const prefData = await prefs.json();
     setPreferences(prefData);
     setSelected(prefData.filter((pref: UserStylePreference) => pref.weight > 0).map((pref: UserStylePreference) => pref.styleTag));
@@ -119,7 +125,7 @@ export function RecommendPanel() {
       await fetch("/api/clothing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(item),
+        body: JSON.stringify({ ...item, profileId: activeProfileId }),
       });
     }
     await refresh();
@@ -131,7 +137,7 @@ export function RecommendPanel() {
     await fetch("/api/preferences", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ styleTags: selected }),
+      body: JSON.stringify({ styleTags: selected, profileId: activeProfileId }),
     });
     setMessage("Stil tercihleri kaydedildi.");
     refresh();
@@ -144,7 +150,7 @@ export function RecommendPanel() {
     const response = await fetch("/api/recommendations/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ weather }),
+      body: JSON.stringify({ weather, profileId: activeProfileId }),
     });
     const data = await response.json();
     setLoading(false);
@@ -164,7 +170,7 @@ export function RecommendPanel() {
     const response = await fetch("/api/recommendations/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ weather, weeklyWeather: week, days: 7 }),
+      body: JSON.stringify({ weather, weeklyWeather: week, days: 7, profileId: activeProfileId }),
     });
     const data = await response.json();
     setWeeklyLoading(false);
@@ -187,7 +193,7 @@ export function RecommendPanel() {
       const response = await fetch(`/api/recommendations/${result.recommendation.id}/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ feedbackType }),
+        body: JSON.stringify({ feedbackType, profileId: activeProfileId }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -214,11 +220,15 @@ export function RecommendPanel() {
 
   const hasMinimumWardrobe = wardrobe.some((item) => item.mainCategory === "upper") && wardrobe.some((item) => item.mainCategory === "lower") && wardrobe.some((item) => item.mainCategory === "shoes");
 
+  if (isProfileReady && !activeProfile) {
+    return <ProfileSelector compact />;
+  }
+
   return (
     <section className="page-shell">
       <div className="page-hero">
         <div>
-          <span className="eyebrow">Akıllı kombin önerisi</span>
+          <span className="eyebrow">{activeProfile?.name || "Profil"} için öneriler</span>
           <h1 className="hero-title">Sen kombin yapmazsın; sistem dolabından bugüne uygun kombini seçer.</h1>
           <p className="hero-copy">
             Algoritma kategori tamamlığı, renk uyumu, stil tercihleri, daha önce kaydettiğin kombinler,

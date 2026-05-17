@@ -13,6 +13,11 @@ type ZeroShotClassifier = (image: string, labels: string[], options?: { hypothes
 const MODEL_ID = "Xenova/clip-vit-base-patch32";
 
 const clothingLabels = [
+  "gingham balloon sleeve shirt",
+  "checkered cropped shirt",
+  "gingham blouse",
+  "balloon sleeve blouse",
+  "cropped shirt",
   "black blazer",
   "blazer",
   "suit jacket",
@@ -38,6 +43,9 @@ const clothingLabels = [
   "sweater",
   "hoodie",
   "black wide leg pants",
+  "beige chino pants",
+  "chino pants",
+  "slim fit trousers",
   "wide leg pants",
   "palazzo pants",
   "loose pants",
@@ -97,6 +105,11 @@ const colorLabels = [
 ];
 
 const categoryMap: Record<string, MainCategory> = {
+  "gingham balloon sleeve shirt": "upper",
+  "checkered cropped shirt": "upper",
+  "gingham blouse": "upper",
+  "balloon sleeve blouse": "upper",
+  "cropped shirt": "upper",
   "black blazer": "outerwear",
   blazer: "outerwear",
   "suit jacket": "outerwear",
@@ -122,6 +135,9 @@ const categoryMap: Record<string, MainCategory> = {
   sweater: "upper",
   hoodie: "upper",
   "black wide leg pants": "lower",
+  "beige chino pants": "lower",
+  "chino pants": "lower",
+  "slim fit trousers": "lower",
   "wide leg pants": "lower",
   "palazzo pants": "lower",
   "loose pants": "lower",
@@ -247,7 +263,7 @@ function mapClipOutputs(
   const seasonTags = detectSeasonTags(subCategory);
   const chosenClothing = clothing.find((item) => item.label === subCategory) || topClothing;
   const confidence = scoreConfidence(chosenClothing, styleTags, selectedColors);
-  const name = titleCase(`${selectedColors.find((color) => color !== "patterned" && color !== "multicolor") || ""} ${subCategory}`.trim());
+  const name = buildItemName(subCategory, selectedColors, input);
 
   return {
     name,
@@ -267,14 +283,22 @@ function mapClipOutputs(
 function chooseSubCategory(clothing: ZeroShotResult, input: MockClassifyInput) {
   const top = clothing[0];
   const evidenceText = [input.fileName, input.imageUrl, input.productUrl, input.title, input.description].filter(Boolean).join(" ").toLowerCase();
+  if (/\b(gingham|checkered|checked|plaid|balloon[-_\s]?sleeve|crop(?:ped)?[-_\s]?(shirt|blouse)|blouse|shirt)\b/.test(evidenceText)) {
+    if (/\bblouse\b/.test(evidenceText) || /\bballoon[-_\s]?sleeve\b/.test(evidenceText)) return "blouse";
+    if (/\bblouse\b/.test(evidenceText)) return "blouse";
+    return "shirt";
+  }
   if (/\b(bomber|zip[-_\s]?up|varsity)\b/.test(evidenceText)) {
-    if (/\bgray|grey\b/.test(evidenceText) && /\bbomber\b/.test(evidenceText)) return "gray bomber jacket";
+    if (/\bgray|grey\b/.test(evidenceText) && /\bbomber\b/.test(evidenceText)) return "bomber jacket";
     if (/\bcropped\b/.test(evidenceText) && /\bbomber\b/.test(evidenceText)) return "cropped bomber jacket";
     if (/\bzip[-_\s]?up\b/.test(evidenceText)) return "zip-up jacket";
     if (/\bvarsity\b/.test(evidenceText)) return "varsity jacket";
     return "bomber jacket";
   }
-  if (/\b(wide[-_\s]?leg|pantolon|pantalon|palazzo|trousers?|pants?|culotte|sweatpants)\b/.test(evidenceText)) {
+  if (/\b(chino|chinos|kumaş|kumas|fabric|slim[-_\s]?fit|wide[-_\s]?leg|pantolon|pantalon|palazzo|trousers?|pants?|culotte|sweatpants)\b/.test(evidenceText)) {
+    if (/\b(beige|sand|kum|krem)\b/.test(evidenceText) && /\b(chino|chinos|kumaş|kumas|fabric|trousers?|pants?|pantolon|pantalon)\b/.test(evidenceText)) return "chino pants";
+    if (/\bchino|chinos\b/.test(evidenceText)) return "chino pants";
+    if (/\bslim[-_\s]?fit\b/.test(evidenceText)) return "slim fit trousers";
     if (/\bblack\b/.test(evidenceText) && /\bwide[-_\s]?leg\b/.test(evidenceText)) return "black wide leg pants";
     if (/\bwide[-_\s]?leg\b/.test(evidenceText)) return "wide leg pants";
     if (/\bpalazzo\b/.test(evidenceText)) return "palazzo pants";
@@ -285,8 +309,27 @@ function chooseSubCategory(clothing: ZeroShotResult, input: MockClassifyInput) {
   }
 
   const skirtLabels = new Set(["skirt", "maxi skirt", "midi skirt", "mini skirt", "patterned skirt"]);
-  const pantsLabels = new Set(["black wide leg pants", "wide leg pants", "palazzo pants", "loose pants", "drawstring pants", "culotte pants", "sweatpants", "black trousers", "trousers", "pants", "jeans", "shorts"]);
+  const pantsLabels = new Set(["beige chino pants", "chino pants", "slim fit trousers", "black wide leg pants", "wide leg pants", "palazzo pants", "loose pants", "drawstring pants", "culotte pants", "sweatpants", "black trousers", "trousers", "pants", "jeans", "shorts"]);
+  if (top?.label === "cargo pants") {
+    const closePlainPants = clothing
+      .slice(0, 8)
+      .filter((item) => pantsLabels.has(item.label) && item.label !== "cargo pants" && top.score - item.score <= 0.18)
+      .sort((a, b) => pantsSpecificity(b.label) - pantsSpecificity(a.label) || b.score - a.score)[0];
+    const hasStrongCargoEvidence = clothing.find((item) => item.label === "cargo pants")?.score ?? 0;
+    if (closePlainPants && hasStrongCargoEvidence < 0.68) return closePlainPants.label;
+    if (closePlainPants && ["beige chino pants", "chino pants", "slim fit trousers", "trousers"].includes(closePlainPants.label)) return closePlainPants.label;
+  }
   const bomberLabels = new Set(["gray bomber jacket", "bomber jacket", "cropped bomber jacket", "zip-up jacket", "casual jacket", "lightweight jacket", "varsity jacket", "jacket"]);
+  const shirtLabels = new Set(["gingham balloon sleeve shirt", "checkered cropped shirt", "gingham blouse", "balloon sleeve blouse", "cropped shirt", "blouse", "shirt"]);
+  if (top && bomberLabels.has(top.label)) {
+    const closeShirt = clothing
+      .slice(0, 8)
+      .filter((item) => shirtLabels.has(item.label) && top.score - item.score <= 0.16)
+      .sort((a, b) => shirtSpecificity(b.label) - shirtSpecificity(a.label) || b.score - a.score)[0];
+    const hasStrongBomberEvidence = clothing.some((item) => ["zip-up jacket", "bomber jacket", "cropped bomber jacket", "varsity jacket"].includes(item.label) && item.score >= top.score * 0.96);
+    if (closeShirt && !hasStrongBomberEvidence) return normalizeShirtSubCategory(closeShirt.label);
+    if (top.label === "gray bomber jacket") return "bomber jacket";
+  }
   if (top && ["suit jacket", "blazer"].includes(top.label) && top.score < 0.62) {
     const closeCasualJacket = clothing
       .slice(0, 6)
@@ -313,6 +356,7 @@ function selectRelevant(results: ZeroShotResult, limit: number) {
 }
 
 function pantsSpecificity(label: string) {
+  if (["beige chino pants", "chino pants", "slim fit trousers"].includes(label)) return 6;
   if (["black wide leg pants", "wide leg pants"].includes(label)) return 5;
   if (["palazzo pants", "black trousers", "trousers"].includes(label)) return 4;
   if (["loose pants", "drawstring pants", "culotte pants"].includes(label)) return 3;
@@ -327,9 +371,23 @@ function jacketSpecificity(label: string) {
   return 1;
 }
 
+function shirtSpecificity(label: string) {
+  if (["gingham balloon sleeve shirt", "checkered cropped shirt"].includes(label)) return 6;
+  if (["gingham blouse", "balloon sleeve blouse", "cropped shirt"].includes(label)) return 5;
+  if (["blouse", "shirt"].includes(label)) return 3;
+  return 1;
+}
+
+function normalizeShirtSubCategory(label: string) {
+  return label.includes("blouse") ? "blouse" : "shirt";
+}
+
 function refineStyleTags(subCategory: string, styleTags: string[]) {
   if (isBomberLike(subCategory)) {
     return unique([...styleTags.filter((tag) => tag !== "formal"), "casual", "comfortable", "streetwear", "trendy"]);
+  }
+  if (isPatternedShirtLike(subCategory)) {
+    return unique(["casual", "smart_casual", "trendy", "comfortable", ...styleTags]).slice(0, 5);
   }
   return styleTags;
 }
@@ -348,7 +406,13 @@ async function analyzeDominantColors(imageInput: string): Promise<string[]> {
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     const counts = new Map<string, number>();
 
-    for (let index = 0; index < pixels.length; index += 16) {
+    for (let y = 0; y < canvas.height; y += 2) {
+      for (let x = 0; x < canvas.width; x += 2) {
+        const xRatio = x / canvas.width;
+        const yRatio = y / canvas.height;
+        if (xRatio < 0.16 || xRatio > 0.84 || yRatio < 0.08 || yRatio > 0.94) continue;
+        const centerWeight = xRatio > 0.28 && xRatio < 0.72 && yRatio > 0.14 && yRatio < 0.88 ? 2 : 1;
+        const index = (y * canvas.width + x) * 4;
       const alpha = pixels[index + 3];
       if (alpha < 180) continue;
       const r = pixels[index];
@@ -356,13 +420,14 @@ async function analyzeDominantColors(imageInput: string): Promise<string[]> {
       const b = pixels[index + 2];
       const label = rgbToColorName(r, g, b);
       if (!label) continue;
-      counts.set(label, (counts.get(label) || 0) + 1);
+        counts.set(label, (counts.get(label) || 0) + centerWeight);
+      }
     }
 
-    return [...counts.entries()]
+    const sorted = [...counts.entries()]
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
-      .map(([color]) => color);
+      .slice(0, 4);
+    return compressFlatColor(sorted);
   } catch {
     return [];
   }
@@ -386,17 +451,19 @@ function rgbToColorName(r: number, g: number, b: number) {
 
   // Ignore very light, low-saturation pixels because clothing photos often use white studio backgrounds.
   if (brightness > 225 && saturation < 0.22) return null;
-  if (brightness < 48) return "black";
-  if (brightness < 82 && saturation < 0.28) return "black";
+  if (brightness < 72) return "black";
+  if (brightness < 112 && saturation < 0.34) return "black";
   if (saturation < 0.16) {
-    if (brightness < 145) return "gray";
+    if (brightness < 118) return "black";
+    if (brightness < 175) return "gray";
     return null;
   }
 
+  if (brightness < 95 && saturation < 0.52) return "black";
   if (r > 150 && g > 115 && b < 95) return "brown";
   if (r > 170 && g > 120 && b > 70 && saturation < 0.45) return "beige";
   if (r > g * 1.25 && r > b * 1.25) return r > 180 && g > 85 ? "orange" : "red";
-  if (g > r * 1.15 && g > b * 1.12) return "green";
+  if (brightness > 105 && saturation > 0.34 && g > r * 1.22 && g > b * 1.18) return "green";
   if (b > r * 1.15 && b > g * 1.1) return "blue";
   if (r > 130 && b > 120 && g < 115) return "purple";
   if (r > 180 && b > 135 && g < 155) return "pink";
@@ -411,6 +478,7 @@ function chooseColors(visualColors: string[], clipColors: ZeroShotResult, subCat
   const patternScore = clipColors.find((item) => item.label === "patterned clothing")?.score || 0;
   const hasPatternEvidence =
     /pattern|printed|print|floral|striped|plaid|checked|polka/.test(evidenceText) ||
+    /gingham|checkered/.test(subCategory) ||
     subCategory.includes("patterned") ||
     styleTags.includes("bohemian") ||
     patternScore >= 0.45;
@@ -424,9 +492,18 @@ function chooseColors(visualColors: string[], clipColors: ZeroShotResult, subCat
   if (subCategory === "black blazer" || subCategory === "black wide leg pants" || subCategory === "black trousers" || /\bblack\b/.test(evidenceText)) {
     return ["black"];
   }
+  if (isChinoLike(subCategory) || (/\b(beige|sand|kum|krem)\b/.test(evidenceText) && /\b(chino|chinos|kumaş|kumas|fabric|trousers?|pants?|pantolon|pantalon)\b/.test(evidenceText))) {
+    return ["beige"];
+  }
   if (subCategory === "gray bomber jacket" || /\bgray|grey\b/.test(evidenceText)) {
     return ["gray"];
   }
+
+  if ((isPatternedShirtLike(subCategory) && hasPatternEvidence) || /\b(gingham|checkered|checked|plaid)\b/.test(evidenceText)) {
+    return ["black", "white", "patterned"];
+  }
+
+  colors = suppressNoisyDarkColors(colors, clipColors, subCategory);
 
   const strongNonNeutralColors = colors.filter((color) => ["blue", "green", "red", "orange", "yellow", "pink", "purple"].includes(color));
   const mostlyDark = colors[0] === "black" || (clipMapped.includes("black") && strongNonNeutralColors.length === 0);
@@ -438,12 +515,18 @@ function chooseColors(visualColors: string[], clipColors: ZeroShotResult, subCat
     colors.push("patterned");
   }
 
-  return unique(colors).slice(0, 3);
+  if (isFlatColorGarment(subCategory, colors, hasPatternEvidence)) {
+    return [primaryColor(colors)];
+  }
+
+  return unique(colors).slice(0, hasPatternEvidence ? 3 : 2);
 }
 
 function detectFormality(subCategory: string, styleTags: string[]): Formality {
   if (isBomberLike(subCategory)) return "casual";
+  if (isPatternedShirtLike(subCategory)) return "smart_casual";
   if (["black blazer", "blazer", "suit jacket"].includes(subCategory) || styleTags.includes("formal")) return "formal";
+  if (isChinoLike(subCategory)) return "smart_casual";
   if (["wide leg pants", "black wide leg pants", "palazzo pants", "loose pants", "drawstring pants", "culotte pants", "trousers", "black trousers", "shirt dress", "camisole top"].includes(subCategory) || styleTags.some((tag) => ["elegant", "classic", "smart_casual"].includes(tag))) return "smart_casual";
   if (["hoodie", "sneakers", "sweatpants"].includes(subCategory) || styleTags.includes("sporty")) return "sporty";
   if (["t-shirt", "jeans", "shorts", "pants"].includes(subCategory) || styleTags.includes("casual")) return "casual";
@@ -453,7 +536,9 @@ function detectFormality(subCategory: string, styleTags: string[]): Formality {
 
 function detectSeasonTags(subCategory: string) {
   if (isBomberLike(subCategory)) return ["autumn", "winter", "all_season"];
+  if (isPatternedShirtLike(subCategory)) return ["spring", "summer", "autumn", "all_season"];
   if (["coat", "sweater", "hoodie", "boots"].includes(subCategory)) return ["autumn", "winter"];
+  if (isChinoLike(subCategory)) return ["spring", "summer", "autumn", "all_season"];
   if (["wide leg pants", "black wide leg pants", "palazzo pants", "loose pants", "drawstring pants", "culotte pants", "sweatpants", "trousers", "black trousers", "pants", "jeans"].includes(subCategory)) return ["all_season"];
   if (["dress", "shirt dress", "maxi dress", "midi dress", "skirt", "maxi skirt", "midi skirt", "mini skirt", "patterned skirt", "camisole top", "tank top", "sandals"].includes(subCategory)) {
     const tags = ["spring", "summer"];
@@ -471,11 +556,80 @@ function scoreConfidence(topClothing: { label: string; score: number }, styleTag
 }
 
 function isBomberLike(subCategory: string) {
-  return ["gray bomber jacket", "bomber jacket", "cropped bomber jacket", "zip-up jacket", "casual jacket", "lightweight jacket", "varsity jacket"].includes(subCategory);
+  return ["bomber jacket", "cropped bomber jacket", "zip-up jacket", "casual jacket", "lightweight jacket", "varsity jacket"].includes(subCategory);
+}
+
+function isPatternedShirtLike(subCategory: string) {
+  return ["gingham balloon sleeve shirt", "checkered cropped shirt", "gingham blouse", "balloon sleeve blouse", "cropped shirt", "blouse", "shirt"].includes(subCategory);
+}
+
+function buildItemName(subCategory: string, colors: string[], input: MockClassifyInput) {
+  const evidenceText = [input.fileName, input.imageUrl, input.productUrl, input.title, input.description].filter(Boolean).join(" ").toLowerCase();
+  if (["shirt", "blouse"].includes(subCategory) && /\b(gingham|checkered|checked|plaid|pötikare|potikare)\b/.test(evidenceText)) {
+    if (/\bballoon[-_\s]?sleeve\b/.test(evidenceText)) return subCategory === "blouse" ? "Gingham Balloon Sleeve Blouse" : "Gingham Balloon Sleeve Shirt";
+    if (/\bcrop/.test(evidenceText)) return "Checkered Cropped Shirt";
+    return subCategory === "blouse" ? "Gingham Blouse" : "Checkered Shirt";
+  }
+  if (["shirt", "blouse"].includes(subCategory) && colors.includes("patterned")) {
+    return subCategory === "blouse" ? "Gingham Balloon Sleeve Blouse" : "Gingham Balloon Sleeve Shirt";
+  }
+  if (isChinoLike(subCategory)) return primaryColor(colors) === "beige" ? "Beige Chino Pants" : titleCase(`${primaryColor(colors)} Chino Pants`.trim());
+  return titleCase(`${primaryColor(colors)} ${subCategory}`.trim());
 }
 
 function unique(values: string[]) {
   return [...new Set(values.filter(Boolean))];
+}
+
+function compressFlatColor(rows: Array<[string, number]>) {
+  if (!rows.length) return [];
+  const total = rows.reduce((sum, [, count]) => sum + count, 0);
+  const [primary, primaryCount] = rows[0];
+  const ratio = primaryCount / total;
+  if (primary === "black" && ratio >= 0.42) return ["black"];
+  if (ratio >= 0.58 && !["multicolor", "patterned"].includes(primary)) return [primary];
+  return rows
+    .filter(([color, count]) => color !== "green" || count / total >= 0.28)
+    .map(([color]) => color);
+}
+
+function suppressNoisyDarkColors(colors: string[], clipColors: ZeroShotResult, subCategory: string) {
+  const blackScore = clipColors.find((item) => item.label === "black clothing")?.score || 0;
+  const grayScore = clipColors.find((item) => item.label === "gray clothing")?.score || 0;
+  const greenScore = clipColors.find((item) => item.label === "green clothing")?.score || 0;
+  const hasBlackEvidence = colors.includes("black") || blackScore >= Math.max(grayScore, greenScore) * 0.82;
+
+  if (isLikelyDarkStructuredGarment(subCategory) && hasBlackEvidence) {
+    return ["black"];
+  }
+
+  if (colors.includes("black")) {
+    return colors.filter((color) => color === "black" || !["gray", "green"].includes(color));
+  }
+
+  if (colors.includes("green") && greenScore < blackScore * 1.35 && isLikelyDarkStructuredGarment(subCategory)) {
+    return colors.filter((color) => color !== "green");
+  }
+
+  return colors;
+}
+
+function isFlatColorGarment(subCategory: string, colors: string[], hasPatternEvidence: boolean) {
+  return !hasPatternEvidence && colors.length > 1 && isLikelyDarkStructuredGarment(subCategory);
+}
+
+function isLikelyDarkStructuredGarment(subCategory: string) {
+  return ["black blazer", "blazer", "suit jacket", "jacket", "casual jacket", "coat", "black trousers", "trousers", "wide leg pants", "black wide leg pants"].includes(subCategory);
+}
+
+function primaryColor(colors: string[]) {
+  const clean = colors.filter((color) => color !== "patterned" && color !== "multicolor" && color !== "unknown");
+  if (clean.includes("black")) return "black";
+  return clean[0] || "";
+}
+
+function isChinoLike(subCategory: string) {
+  return ["beige chino pants", "chino pants", "chinos", "slim fit trousers"].includes(subCategory);
 }
 
 function titleCase(value: string) {

@@ -1,4 +1,4 @@
-import { jsonError } from "@/lib/api";
+import { getProfileIdFromRequest, jsonError, scopeDbToProfile } from "@/lib/api";
 import { generateRecommendation, type WeatherContext } from "@/lib/recommendation/scoring";
 import { createId, updateDb } from "@/lib/storage/db";
 
@@ -6,8 +6,10 @@ export async function POST(request: Request) {
   let weather: WeatherContext | undefined;
   let weeklyWeather: WeatherContext[] = [];
   let days = 1;
+  let activeProfileId = getProfileIdFromRequest(request);
   try {
     const body = await request.json();
+    activeProfileId = getProfileIdFromRequest(request, body);
     weather = body?.weather;
     weeklyWeather = Array.isArray(body?.weeklyWeather) ? body.weeklyWeather : [];
     days = Math.max(1, Math.min(7, Number(body?.days || 1)));
@@ -16,11 +18,12 @@ export async function POST(request: Request) {
   }
 
   const result = await updateDb((db) => {
+    const scopedDb = scopeDbToProfile(db, activeProfileId);
     const plan = [];
 
     for (let index = 0; index < days; index += 1) {
       const dayWeather = weeklyWeather[index] || weather;
-      const generated = generateRecommendation(db, dayWeather);
+      const generated = generateRecommendation(scopedDb, dayWeather, activeProfileId);
       if (!generated) break;
 
       generated.outfit.name = days > 1 ? `${dayLabel(index)} kombini: ${generated.outfit.name.replace(/^GÃ¼nÃ¼n kombini: |^Günün kombini: /, "")}` : generated.outfit.name;
@@ -28,6 +31,7 @@ export async function POST(request: Request) {
       db.outfitItems.push(...generated.outfitItems);
       const recommendation = {
         id: createId("recommendation"),
+        profileId: activeProfileId,
         userId: "demo-user",
         outfitId: generated.outfit.id,
         reason: generated.reason,

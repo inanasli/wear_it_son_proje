@@ -1,4 +1,5 @@
 import { createId } from "@/lib/storage/db";
+import { defaultProfileId } from "@/lib/profiles";
 import type { ClothingItem, Database, FeedbackType, MainCategory, Outfit, OutfitItem } from "@/lib/types";
 
 export type WeatherContext = {
@@ -101,7 +102,7 @@ const styleFamilies: Record<string, string[]> = {
   summer: ["summer", "bohemian", "colorful", "comfortable", "casual"],
 };
 
-export function generateRecommendation(db: Database, weather?: WeatherContext): GeneratedRecommendation | null {
+export function generateRecommendation(db: Database, weather?: WeatherContext, profileId = defaultProfileId): GeneratedRecommendation | null {
   const candidates = scoreCandidates(db, weather);
   if (!candidates.length) return null;
 
@@ -109,6 +110,7 @@ export function generateRecommendation(db: Database, weather?: WeatherContext): 
   const now = new Date().toISOString();
   const outfit: Outfit = {
     id: createId("outfit"),
+    profileId,
     userId: "demo-user",
     name: `Günün kombini: ${templateName(best.template)}`,
     description: best.reason,

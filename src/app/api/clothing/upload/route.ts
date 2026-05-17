@@ -1,7 +1,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { classifyClothingImage } from "@/lib/ai/classifyClothing";
-import { demoUserId, jsonError, normalizeClassification } from "@/lib/api";
+import { demoUserId, getProfileIdFromRequest, jsonError, normalizeClassification } from "@/lib/api";
 import { createClassificationCorrectionLog } from "@/lib/classificationCorrections";
 import { createId, updateDb } from "@/lib/storage/db";
 import type { ClothingClassification, ClothingItem } from "@/lib/types";
@@ -9,6 +9,7 @@ import type { ClothingClassification, ClothingItem } from "@/lib/types";
 export async function POST(request: Request) {
   try {
     const form = await request.formData();
+    const profileId = getProfileIdFromRequest(request, { profileId: form.get("profileId") });
     const file = form.get("image");
     if (!(file instanceof File)) return jsonError("Please upload an image file.");
     const confirmedClassification = form.get("classification");
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
     const now = new Date().toISOString();
     const item: ClothingItem = {
       id: createId("clothing"),
+      profileId,
       userId: demoUserId,
       imageUrl,
       sourceType: "upload",
@@ -45,6 +47,7 @@ export async function POST(request: Request) {
       db.clothingItems.push(item);
       const log = createClassificationCorrectionLog({
         clothingItemId: item.id,
+        profileId,
         userId: demoUserId,
         sourceType: item.sourceType,
         sourceUrl: item.sourceUrl,

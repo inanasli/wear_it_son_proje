@@ -3,6 +3,7 @@ import type { ClassificationCorrectionLog, ClothingClassification, SourceType } 
 
 export function createClassificationCorrectionLog(input: {
   clothingItemId: string;
+  profileId: string;
   userId?: string | null;
   sourceType: SourceType;
   sourceUrl?: string | null;
@@ -14,6 +15,7 @@ export function createClassificationCorrectionLog(input: {
 
   return {
     id: createId("classification_correction"),
+    profileId: input.profileId,
     userId: input.userId,
     clothingItemId: input.clothingItemId,
     sourceType: input.sourceType,
